@@ -23,7 +23,6 @@ doctype_js = {
     "Sales Order": "public/js/sales_order.js",
     "Work Order": "public/js/work_order.js",
     "Stock Entry": "public/js/stock_entry.js",
-    "Delivery Note": "public/js/delivery_note.js",
     "BOM": "public/js/bom.js",
     "Stock Reconciliation": "public/js/stock_reconciliation.js",
 }
@@ -45,6 +44,9 @@ doc_events = {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_entry.populate_total_pcs_in_stock_ledger",
     },
     "Delivery Note": {
+        "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+    },
+    "Sales Invoice": {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
     },
     "Stock Reconciliation": {
@@ -71,6 +73,7 @@ fixtures = [
             "Stock Entry Detail-powder_code",
             "Stock Ledger Entry-total_pcs",
             "Delivery Note Item-total_pcs",
+            "Sales Invoice Item-total_pcs",
             "BOM Item-total_pcs",
             "BOM-total_pcs",
             "BOM-department",

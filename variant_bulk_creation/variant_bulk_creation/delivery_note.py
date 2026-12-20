@@ -1,4 +1,9 @@
-"""Delivery Note helpers for populating total_pcs in Stock Ledger Entry."""
+"""Delivery Note / Sales Invoice helpers for populating total_pcs in Stock Ledger Entry.
+
+total_pcs on Delivery Note Item and Sales Invoice Item is a free-entry field:
+it is NOT derived from qty or the item's weight configuration. Whatever the
+user types is copied as-is to the Stock Ledger Entry on submit.
+"""
 
 from __future__ import annotations
 
@@ -6,40 +11,38 @@ from typing import Optional
 
 import frappe
 
+SUPPORTED_DOCTYPES = ("Delivery Note", "Sales Invoice")
+
 
 def populate_total_pcs_in_stock_ledger(doc, _event: Optional[str] = None) -> None:
-    """Populate total_pcs in Stock Ledger Entry from Delivery Note Item.
+    """Copy total_pcs from each item row to its Stock Ledger Entries.
 
-    This function is called when a Delivery Note is submitted and Stock Ledger Entries
-    are created. It copies the total_pcs value from Delivery Note Item to the
-    corresponding Stock Ledger Entry.
+    Runs on submit of Delivery Note, and of Sales Invoice when it updates stock
+    (a Sales Invoice without "Update Stock" creates no Stock Ledger Entries).
     """
 
-    # Only process Delivery Note documents
-    if doc.doctype != "Delivery Note":
+    if doc.doctype not in SUPPORTED_DOCTYPES:
         return
 
-    # Get all Delivery Note Item rows
+    if doc.doctype == "Sales Invoice" and not doc.get("update_stock"):
+        return
+
     for item_row in doc.get("items", []):
         total_pcs = item_row.get("total_pcs")
 
-        # Skip if no total_pcs value
         if not total_pcs:
             continue
 
-        # Find corresponding Stock Ledger Entries for this item
-        # Stock Ledger Entries are created with voucher_type="Delivery Note" and voucher_no=doc.name
         sle_list = frappe.get_all(
             "Stock Ledger Entry",
             filters={
-                "voucher_type": "Delivery Note",
+                "voucher_type": doc.doctype,
                 "voucher_no": doc.name,
                 "item_code": item_row.item_code,
                 "voucher_detail_no": item_row.name,
             },
-            pluck="name"
+            pluck="name",
         )
 
-        # Update each Stock Ledger Entry with total_pcs
         for sle_name in sle_list:
             frappe.db.set_value("Stock Ledger Entry", sle_name, "total_pcs", total_pcs, update_modified=False)

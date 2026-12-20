@@ -348,7 +348,7 @@ def _status(percent: float, keyword: str) -> str:
     return f"Partly {keyword}"
 
 
-def update_sales_order_percentages(so_name: str) -> None:
+def update_sales_order_percentages(so_name: str, notify: bool = True) -> None:
     items = frappe.get_all(
         "Sales Order Item",
         filters={"parent": so_name, "parenttype": "Sales Order"},
@@ -390,4 +390,5 @@ def update_sales_order_percentages(so_name: str) -> None:
 
     so.db_set(values, update_modified=False)
     so.set_status(update=True)
-    so.notify_update()
+    if notify:
+        so.notify_update()

@@ -68,14 +68,13 @@ function vbcPatchCalculation(frm) {
 }
 
 /**
- * On form load/refresh, rebuild the pcs store from the document.
- * After load/save the document is authoritative (the server's before_save
- * hook wrote the exact pcs), so stale values from earlier edits are dropped.
+ * On form load/refresh, initialise the pcs store from existing
+ * total_weight values (which were saved correctly by before_save hook).
  */
 function vbcInitPcsStoreFromDoc(frm) {
-    frm._vbc_pcs_store = {};
+    vbcEnsurePcsStore(frm);
     (frm.doc.items || []).forEach((row) => {
-        if (row.total_weight) {
+        if (row.total_weight && !frm._vbc_pcs_store[row.name]) {
             frm._vbc_pcs_store[row.name] = row.total_weight;
         }
     });
@@ -196,15 +195,14 @@ function vbcApplyVariantDetails(frm, cdt, cdn, data) {
  * total_weight on Sales Order Item holds "total pcs".
  * weight_per_unit on the row is pieces per kg (stock UOM).
  *
- *   pcs = qty * conversion_factor * weight_per_unit
  *   qty = pcs / (conversion_factor * weight_per_unit)
  *
- * pcs is the primary value: when the conversion factor or weight changes,
- * qty is recomputed from pcs. When the user edits qty, pcs is recomputed.
- * When the item changes, both are cleared so the user must re-enter them.
+ * Entering pcs calculates qty. If the user then edits qty by hand, the row
+ * switches to "manual qty": pcs and qty keep their own values (a manual
+ * ratio), the cells are greyed out, and nothing recalculates qty until the
+ * user clicks "Recalculate Qty from Pcs". The flag is saved in manual_qty so
+ * the server respects it too.
  */
-
-const VBC_PCS_PRECISION = 3;
 
 function vbcPiecesPerStockUnit(row) {
     if (flt(row.weight_per_unit) > 0) {
@@ -248,35 +246,122 @@ function vbcRestoreAfterAjax(frm) {
     frappe.after_ajax(() => vbcRestoreAllPcs(frm));
 }
 
+/* ---------- manual qty mode ---------- */
+
+function vbcIsManual(row) {
+    return !!(row && cint(row.manual_qty));
+}
+
+function vbcSetManual(frm, cdt, cdn, manual) {
+    const row = locals[cdt][cdn];
+    if (!row || vbcIsManual(row) === manual) return Promise.resolve();
+    return frappe.model.set_value(cdt, cdn, 'manual_qty', manual ? 1 : 0)
+        .then(() => vbcApplyManualStyles(frm));
+}
+
+function vbcInjectManualCss() {
+    if (document.getElementById('vbc-manual-qty-css')) return;
+    const style = document.createElement('style');
+    style.id = 'vbc-manual-qty-css';
+    style.textContent = `
+        .vbc-manual-qty [data-fieldname="qty"],
+        .vbc-manual-qty [data-fieldname="total_weight"] {
+            background-color: var(--gray-100, #f3f3f3) !important;
+            color: var(--gray-600, #7c7c7c) !important;
+        }
+        .vbc-manual-qty [data-fieldname="qty"] input,
+        .vbc-manual-qty [data-fieldname="total_weight"] input {
+            background-color: var(--gray-100, #f3f3f3) !important;
+            color: var(--gray-600, #7c7c7c) !important;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+/** Grey out qty / pcs cells of manual rows and toggle the grid button. */
+function vbcApplyManualStyles(frm) {
+    const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
+    if (!grid) return;
+    vbcInjectManualCss();
+
+    let any_manual = false;
+    (grid.grid_rows || []).forEach((grid_row) => {
+        const manual = vbcIsManual(grid_row.doc);
+        any_manual = any_manual || manual;
+        const $wrapper = grid_row.wrapper || grid_row.row;
+        if (!$wrapper) return;
+        $wrapper.toggleClass('vbc-manual-qty', manual);
+        $wrapper.attr('title', manual
+            ? __('Manual Qty: Qty was edited by hand and is not calculated from Pcs.')
+            : null);
+    });
+
+    vbcToggleGridRecalcButton(frm, any_manual && frm.doc.docstatus === 0);
+}
+
+function vbcToggleGridRecalcButton(frm, show) {
+    const grid = frm.fields_dict.items.grid;
+    const label = __('Recalculate Qty from Pcs');
+
+    if (show && !frm._vbc_recalc_btn && grid.add_custom_button) {
+        frm._vbc_recalc_btn = grid.add_custom_button(label, () => {
+            const selected = grid.get_selected_children ? grid.get_selected_children() : [];
+            const rows = (selected.length ? selected : frm.doc.items || []).filter(vbcIsManual);
+            rows.forEach((row) => vbcRecalculateQty(frm, row.doctype, row.name));
+        });
+    }
+    if (frm._vbc_recalc_btn) {
+        frm._vbc_recalc_btn.toggle(!!show);
+    }
+}
+
+/** Re-apply styles whenever the items grid re-renders. */
+function vbcPatchGridRefresh(frm) {
+    const grid = frm.fields_dict.items && frm.fields_dict.items.grid;
+    if (!grid || grid._vbc_refresh_patched) return;
+    grid._vbc_refresh_patched = true;
+    const orig = grid.refresh;
+    grid.refresh = function() {
+        const out = orig.apply(this, arguments);
+        vbcApplyManualStyles(frm);
+        return out;
+    };
+}
+
+/* ---------- recalculation ---------- */
+
 function vbcRecalcQtyFromPcs(frm, cdt, cdn) {
     const row = locals[cdt][cdn];
-    if (!row) return;
+    if (!row || vbcIsManual(row)) return false;
 
     const pcs = flt(vbcGetStoredPcs(frm, cdn));
-    if (!pcs) return;
+    if (!pcs) return false;
 
     const ppu = vbcPiecesPerStockUnit(row);
-    if (!ppu) return;
+    if (!ppu) return false;
 
     const qty = flt(pcs / (ppu * vbcConversionFactor(row)), precision('qty', row));
     vbcSetQtyQuietly(cdt, cdn, qty).then(() => vbcRestoreAfterAjax(frm));
+    return true;
 }
 
-function vbcRecalcPcsFromQty(frm, cdt, cdn) {
+/** "Recalculate Qty from Pcs": leave manual mode and calculate qty again. */
+function vbcRecalculateQty(frm, cdt, cdn) {
     const row = locals[cdt][cdn];
     if (!row) return;
 
-    const ppu = vbcPiecesPerStockUnit(row);
-    if (!ppu) {
-        // Cannot derive pcs without the item's weight: don't keep a stale one.
-        vbcEnsurePcsStore(frm);
-        delete frm._vbc_pcs_store[cdn];
-        return;
+    if (!flt(vbcGetStoredPcs(frm, cdn)) && flt(row.total_weight)) {
+        vbcStorePcs(frm, cdn, row.total_weight);
     }
 
-    const pcs = flt(flt(row.qty) * vbcConversionFactor(row) * ppu, VBC_PCS_PRECISION);
-    vbcStorePcs(frm, cdn, pcs);
-    vbcSetPcsQuietly(cdt, cdn, pcs).then(() => vbcRestoreAfterAjax(frm));
+    vbcSetManual(frm, cdt, cdn, false).then(() => {
+        if (!vbcRecalcQtyFromPcs(frm, cdt, cdn)) {
+            frappe.show_alert({
+                message: __('Row {0}: enter Pcs and make sure the item has a weight configured.', [row.idx]),
+                indicator: 'orange',
+            });
+        }
+    });
 }
 
 function vbcOnPcsChanged(frm, cdt, cdn) {
@@ -288,8 +373,15 @@ function vbcOnPcsChanged(frm, cdt, cdn) {
     vbcStorePcs(frm, cdn, pcs);
 
     if (!pcs) {
-        // Pcs cleared: clear qty too, so the cleared value cannot come back.
+        // Pcs cleared: clear qty too and leave manual mode.
+        vbcSetManual(frm, cdt, cdn, false);
         vbcSetQtyQuietly(cdt, cdn, 0).then(() => vbcRestoreAfterAjax(frm));
+        return;
+    }
+
+    // Manual ratio: keep the hand-entered qty.
+    if (vbcIsManual(row)) {
+        vbcRestoreAfterAjax(frm);
         return;
     }
 
@@ -308,13 +400,19 @@ function vbcOnQtyChanged(frm, cdt, cdn) {
     const row = locals[cdt][cdn];
     if (!row) return;
     if (vbcIsOwnChange(row, '_vbc_expected_qty', row.qty)) return;
-    vbcRecalcPcsFromQty(frm, cdt, cdn);
+
+    // Qty typed by hand after pcs was entered: keep both as entered.
+    if (flt(vbcGetStoredPcs(frm, cdn))) {
+        vbcSetManual(frm, cdt, cdn, true);
+        vbcRestoreAfterAjax(frm);
+    }
 }
 
 function vbcClearQtyAndPcs(frm, cdt, cdn) {
     const row = locals[cdt][cdn];
     if (!row) return;
     vbcStorePcs(frm, cdn, 0);
+    vbcSetManual(frm, cdt, cdn, false);
     vbcSetPcsQuietly(cdt, cdn, 0);
     vbcSetQtyQuietly(cdt, cdn, 0);
 }
@@ -418,17 +516,11 @@ frappe.ui.form.on('Sales Order', {
     },
 
     refresh(frm) {
+        vbcPatchGridRefresh(frm);
         vbcSetupGridColumns(frm);
         vbcInitPcsStoreFromDoc(frm);
         vbcPatchCalculation(frm);
-    },
-
-    // Duplicated / inserted rows: keep their pcs in the store.
-    items_add(frm, cdt, cdn) {
-        const row = locals[cdt][cdn];
-        if (row && row.total_weight) {
-            vbcStorePcs(frm, cdn, row.total_weight);
-        }
+        vbcApplyManualStyles(frm);
     },
 });
 
@@ -490,12 +582,12 @@ frappe.ui.form.on('Sales Order Item', {
     },
 
     // UOM change makes ERPNext fetch and set a new conversion_factor,
-    // which lands here as well.
+    // which lands here as well. Skipped for manual-qty rows.
     conversion_factor(frm, cdt, cdn) {
         vbcRecalcQtyFromPcs(frm, cdt, cdn);
     },
 
-    weight_per_unit(frm, cdt, cdn) {
-        vbcRecalcQtyFromPcs(frm, cdt, cdn);
+    recalculate_qty(frm, cdt, cdn) {
+        vbcRecalculateQty(frm, cdt, cdn);
     },
 });

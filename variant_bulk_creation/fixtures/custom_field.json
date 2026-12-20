@@ -49,6 +49,31 @@
   },
   {
     "doctype": "Custom Field",
+    "name": "Sales Order Item-manual_qty",
+    "dt": "Sales Order Item",
+    "module": "Variant Bulk Creation",
+    "fieldname": "manual_qty",
+    "label": "Manual Qty",
+    "fieldtype": "Check",
+    "insert_after": "total_weight",
+    "read_only": 1,
+    "default": "0",
+    "description": "Qty was edited by hand after Pcs; it is not calculated from Pcs."
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Sales Order Item-recalculate_qty",
+    "dt": "Sales Order Item",
+    "module": "Variant Bulk Creation",
+    "fieldname": "recalculate_qty",
+    "label": "Recalculate Qty from Pcs",
+    "fieldtype": "Button",
+    "insert_after": "manual_qty",
+    "depends_on": "eval:doc.manual_qty",
+    "read_only_depends_on": "eval:parent.docstatus!=0"
+  },
+  {
+    "doctype": "Custom Field",
     "name": "Item-weight_config_section",
     "dt": "Item",
     "module": "Variant Bulk Creation",

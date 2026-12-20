@@ -66,6 +66,8 @@ fixtures = [
             "Sales Order Item-powder_code",
             "Sales Order Item-length",
             "Sales Order Item-sticker",
+            "Sales Order Item-manual_qty",
+            "Sales Order Item-recalculate_qty",
             "Item-weight_config_section",
             "Item-weight_per_meter_with_sticker",
             "Item-weight_per_meter_no_sticker",

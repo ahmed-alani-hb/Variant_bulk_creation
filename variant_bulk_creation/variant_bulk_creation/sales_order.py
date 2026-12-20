@@ -318,8 +318,9 @@ def ensure_sales_order_variants(doc, _event: Optional[str] = None) -> None:
         # If total_weight was entered (as total pcs), recalculate qty.
         # weight_per_unit is pcs per stock UOM (kg), so
         # qty = pcs / (weight_per_unit * conversion_factor)
+        # Skipped when the user set qty by hand (manual pcs/qty ratio).
         total_weight = row.get("total_weight")
-        if total_weight and row.weight_per_unit:
+        if total_weight and row.weight_per_unit and not row.get("manual_qty"):
             conversion_factor = flt(row.get("conversion_factor")) or 1
             row.qty = flt(
                 total_weight / (row.weight_per_unit * conversion_factor),

@@ -25,6 +25,8 @@ doctype_js = {
     "Stock Entry": "public/js/stock_entry.js",
     "BOM": "public/js/bom.js",
     "Stock Reconciliation": "public/js/stock_reconciliation.js",
+    "Delivery Note": "public/js/sales_pcs_total.js",
+    "Sales Invoice": "public/js/sales_pcs_total.js",
 }
 
 doc_events = {
@@ -44,9 +46,11 @@ doc_events = {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_entry.populate_total_pcs_in_stock_ledger",
     },
     "Delivery Note": {
+        "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
         "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
     },
     "Sales Invoice": {
+        "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
         "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
     },
     "Stock Reconciliation": {
@@ -74,6 +78,8 @@ fixtures = [
             "Stock Ledger Entry-total_pcs",
             "Delivery Note Item-total_pcs",
             "Sales Invoice Item-total_pcs",
+            "Delivery Note-total_pcs",
+            "Sales Invoice-total_pcs",
             "BOM Item-total_pcs",
             "BOM-total_pcs",
             "BOM-department",

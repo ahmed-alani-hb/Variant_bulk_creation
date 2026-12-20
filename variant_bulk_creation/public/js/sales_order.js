@@ -68,13 +68,14 @@ function vbcPatchCalculation(frm) {
 }
 
 /**
- * On form load/refresh, initialise the pcs store from existing
- * total_weight values (which were saved correctly by before_save hook).
+ * On form load/refresh, rebuild the pcs store from the document.
+ * After load/save the document is authoritative (the server's before_save
+ * hook wrote the exact pcs), so stale values from earlier edits are dropped.
  */
 function vbcInitPcsStoreFromDoc(frm) {
-    vbcEnsurePcsStore(frm);
+    frm._vbc_pcs_store = {};
     (frm.doc.items || []).forEach((row) => {
-        if (row.total_weight && !frm._vbc_pcs_store[row.name]) {
+        if (row.total_weight) {
             frm._vbc_pcs_store[row.name] = row.total_weight;
         }
     });
@@ -159,6 +160,18 @@ function vbcClearVariantFields(cdt, cdn) {
 }
 
 function vbcApplyVariantDetails(frm, cdt, cdn, data) {
+    const row = locals[cdt][cdn];
+
+    // Remember pieces-per-kg of the resolved variant, tied to its item_code,
+    // so it can never be applied to a different item later. Used only until
+    // ERPNext has fetched weight_per_unit onto the row.
+    if (row && data.weight_per_piece) {
+        row._vbc_variant_ppu = {
+            item_code: data.item_code,
+            value: 1 / data.weight_per_piece,
+        };
+    }
+
     // Set item_code — ERPNext will fetch item details including
     // weight_per_unit (which is set on the variant Item itself)
     const updates = {
@@ -175,61 +188,162 @@ function vbcApplyVariantDetails(frm, cdt, cdn, data) {
     }
 
     frappe.model.set_value(cdt, cdn, updates);
-
-    // Store weight_per_piece for total_weight → qty calculation
-    const row = locals[cdt][cdn];
-    if (row && data.weight_per_piece) {
-        row._weight_per_piece = data.weight_per_piece;
-    }
 }
 
-function vbcGetWeightPerPiece(row) {
-    if (row._weight_per_piece) {
-        return row._weight_per_piece;
+/* ---------- pcs <-> qty calculation ---------- */
+
+/*
+ * total_weight on Sales Order Item holds "total pcs".
+ * weight_per_unit on the row is pieces per kg (stock UOM).
+ *
+ *   pcs = qty * conversion_factor * weight_per_unit
+ *   qty = pcs / (conversion_factor * weight_per_unit)
+ *
+ * pcs is the primary value: when the conversion factor or weight changes,
+ * qty is recomputed from pcs. When the user edits qty, pcs is recomputed.
+ * When the item changes, both are cleared so the user must re-enter them.
+ */
+
+const VBC_PCS_PRECISION = 3;
+
+function vbcPiecesPerStockUnit(row) {
+    if (flt(row.weight_per_unit) > 0) {
+        return flt(row.weight_per_unit);
     }
-    // Derive from persisted weight_per_unit (pieces_per_kg) field
-    if (row.weight_per_unit) {
-        const wpp = 1 / row.weight_per_unit;
-        row._weight_per_piece = wpp;
-        return wpp;
+    const cached = row._vbc_variant_ppu;
+    if (cached && cached.item_code === row.item_code && cached.value > 0) {
+        return cached.value;
     }
-    return null;
+    return 0;
 }
 
-function vbcRecalcQtyFromTotalWeight(frm, cdt, cdn) {
+function vbcConversionFactor(row) {
+    return flt(row.conversion_factor) || 1;
+}
+
+/* Programmatic sets record the value they write, so the field's own
+   event handler can tell them apart from user input and skip them. */
+function vbcSetQtyQuietly(cdt, cdn, qty) {
     const row = locals[cdt][cdn];
-    if (!row || row._vbc_guard) return;
+    if (!row) return Promise.resolve();
+    row._vbc_expected_qty = qty;
+    return frappe.model.set_value(cdt, cdn, 'qty', qty);
+}
 
-    const total_pcs = row.total_weight;
-    const weight_per_piece = vbcGetWeightPerPiece(row);
+function vbcSetPcsQuietly(cdt, cdn, pcs) {
+    const row = locals[cdt][cdn];
+    if (!row) return Promise.resolve();
+    row._vbc_expected_pcs = pcs;
+    return frappe.model.set_value(cdt, cdn, 'total_weight', pcs);
+}
 
-    if (!total_pcs || !weight_per_piece) return;
+function vbcIsOwnChange(row, key, value) {
+    const expected = row[key];
+    row[key] = null;
+    return expected != null && flt(expected) === flt(value);
+}
 
-    // Store the exact value the user entered
-    vbcStorePcs(frm, cdn, total_pcs);
+/* After ERPNext's async recalculations settle, put the exact pcs back. */
+function vbcRestoreAfterAjax(frm) {
+    frappe.after_ajax(() => vbcRestoreAllPcs(frm));
+}
 
-    // total_weight = "total pcs" entered by user
-    // qty (in Kg) = total_pcs * weight_per_piece (kg/piece)
-    const qty = total_pcs * weight_per_piece;
-    row._vbc_guard = true;
+function vbcRecalcQtyFromPcs(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
 
-    frappe.model.set_value(cdt, cdn, 'qty', flt(qty, precision('qty', row)));
+    const pcs = flt(vbcGetStoredPcs(frm, cdn));
+    if (!pcs) return;
 
-    // ERPNext recalculates total_weight asynchronously after qty changes.
-    // Force-restore the user's entered value after ERPNext finishes.
-    setTimeout(() => {
-        const r = locals[cdt] && locals[cdt][cdn];
-        if (r) {
-            const stored = vbcGetStoredPcs(frm, cdn);
-            if (stored != null) {
-                frappe.model.set_value(cdt, cdn, 'total_weight', stored).then(() => {
-                    if (r) r._vbc_guard = false;
-                });
-            } else {
-                r._vbc_guard = false;
-            }
-        }
-    }, 500);
+    const ppu = vbcPiecesPerStockUnit(row);
+    if (!ppu) return;
+
+    const qty = flt(pcs / (ppu * vbcConversionFactor(row)), precision('qty', row));
+    vbcSetQtyQuietly(cdt, cdn, qty).then(() => vbcRestoreAfterAjax(frm));
+}
+
+function vbcRecalcPcsFromQty(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
+
+    const ppu = vbcPiecesPerStockUnit(row);
+    if (!ppu) {
+        // Cannot derive pcs without the item's weight: don't keep a stale one.
+        vbcEnsurePcsStore(frm);
+        delete frm._vbc_pcs_store[cdn];
+        return;
+    }
+
+    const pcs = flt(flt(row.qty) * vbcConversionFactor(row) * ppu, VBC_PCS_PRECISION);
+    vbcStorePcs(frm, cdn, pcs);
+    vbcSetPcsQuietly(cdt, cdn, pcs).then(() => vbcRestoreAfterAjax(frm));
+}
+
+function vbcOnPcsChanged(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
+    if (vbcIsOwnChange(row, '_vbc_expected_pcs', row.total_weight)) return;
+
+    const pcs = flt(row.total_weight);
+    vbcStorePcs(frm, cdn, pcs);
+
+    if (!pcs) {
+        // Pcs cleared: clear qty too, so the cleared value cannot come back.
+        vbcSetQtyQuietly(cdt, cdn, 0).then(() => vbcRestoreAfterAjax(frm));
+        return;
+    }
+
+    if (!vbcPiecesPerStockUnit(row)) {
+        frappe.show_alert({
+            message: __('Row {0}: item has no weight configured, Qty cannot be calculated from Pcs.', [row.idx]),
+            indicator: 'orange',
+        });
+        return;
+    }
+
+    vbcRecalcQtyFromPcs(frm, cdt, cdn);
+}
+
+function vbcOnQtyChanged(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
+    if (vbcIsOwnChange(row, '_vbc_expected_qty', row.qty)) return;
+    vbcRecalcPcsFromQty(frm, cdt, cdn);
+}
+
+function vbcClearQtyAndPcs(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
+    vbcStorePcs(frm, cdn, 0);
+    vbcSetPcsQuietly(cdt, cdn, 0);
+    vbcSetQtyQuietly(cdt, cdn, 0);
+}
+
+/**
+ * Item changed: clear qty and pcs so the user re-enters them for the new item.
+ * ERPNext fetches item details asynchronously and sets qty (to 1) when they
+ * arrive, so clear again once those requests have settled.
+ */
+function vbcResetOnItemChange(frm, cdt, cdn) {
+    const row = locals[cdt][cdn];
+    if (!row) return;
+
+    const token = (row._vbc_reset_token || 0) + 1;
+    row._vbc_reset_token = token;
+
+    vbcClearQtyAndPcs(frm, cdt, cdn);
+
+    frappe.after_ajax(() => {
+        setTimeout(() => {
+            frappe.after_ajax(() => {
+                const r = locals[cdt] && locals[cdt][cdn];
+                if (r && r._vbc_reset_token === token) {
+                    vbcClearQtyAndPcs(frm, cdt, cdn);
+                    vbcRestoreAfterAjax(frm);
+                }
+            });
+        }, 100);
+    });
 }
 
 function vbcMaybeResolveVariant(frm, cdt, cdn) {
@@ -308,6 +422,14 @@ frappe.ui.form.on('Sales Order', {
         vbcInitPcsStoreFromDoc(frm);
         vbcPatchCalculation(frm);
     },
+
+    // Duplicated / inserted rows: keep their pcs in the store.
+    items_add(frm, cdt, cdn) {
+        const row = locals[cdt][cdn];
+        if (row && row.total_weight) {
+            vbcStorePcs(frm, cdn, row.total_weight);
+        }
+    },
 });
 
 /* ---------- Sales Order Item events ---------- */
@@ -355,7 +477,25 @@ frappe.ui.form.on('Sales Order Item', {
         vbcMaybeResolveVariant(frm, cdt, cdn);
     },
 
+    item_code(frm, cdt, cdn) {
+        vbcResetOnItemChange(frm, cdt, cdn);
+    },
+
     total_weight(frm, cdt, cdn) {
-        vbcRecalcQtyFromTotalWeight(frm, cdt, cdn);
+        vbcOnPcsChanged(frm, cdt, cdn);
+    },
+
+    qty(frm, cdt, cdn) {
+        vbcOnQtyChanged(frm, cdt, cdn);
+    },
+
+    // UOM change makes ERPNext fetch and set a new conversion_factor,
+    // which lands here as well.
+    conversion_factor(frm, cdt, cdn) {
+        vbcRecalcQtyFromPcs(frm, cdt, cdn);
+    },
+
+    weight_per_unit(frm, cdt, cdn) {
+        vbcRecalcQtyFromPcs(frm, cdt, cdn);
     },
 });

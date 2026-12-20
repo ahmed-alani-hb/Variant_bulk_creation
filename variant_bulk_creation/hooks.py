@@ -29,6 +29,12 @@ doctype_js = {
     "Sales Invoice": "public/js/sales_pcs_total.js",
 }
 
+# Sales Order -> Delivery Note: fill Total Pieces from the remaining pcs
+override_whitelisted_methods = {
+    "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note":
+        "variant_bulk_creation.variant_bulk_creation.delivery_note.make_delivery_note",
+}
+
 doc_events = {
     "Sales Order": {
         "before_validate": "variant_bulk_creation.variant_bulk_creation.sales_order.stash_total_pcs",

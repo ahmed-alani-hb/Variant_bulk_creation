@@ -29,14 +29,15 @@ doctype_js = {
     "Sales Invoice": "public/js/sales_pcs_total.js",
 }
 
-# Sales Order -> Delivery Note / Sales Invoice: fill Total Pieces from the
-# remaining (undelivered / unbilled) pcs
+# Sales Order -> Delivery Note / Sales Invoice by pieces (see pcs_fulfilment.py)
 override_whitelisted_methods = {
     "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note":
-        "variant_bulk_creation.variant_bulk_creation.delivery_note.make_delivery_note",
+        "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment.make_delivery_note",
     "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice":
-        "variant_bulk_creation.variant_bulk_creation.delivery_note.make_sales_invoice",
+        "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment.make_sales_invoice",
 }
+
+_PCS = "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment"
 
 doc_events = {
     "Sales Order": {
@@ -56,11 +57,23 @@ doc_events = {
     },
     "Delivery Note": {
         "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
-        "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+        "before_submit": f"{_PCS}.install_pcs_limit_check",
+        "before_cancel": f"{_PCS}.install_pcs_limit_check",
+        "on_submit": [
+            "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+            f"{_PCS}.update_sales_order_status",
+        ],
+        "on_cancel": f"{_PCS}.update_sales_order_status",
     },
     "Sales Invoice": {
         "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
-        "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+        "before_submit": f"{_PCS}.install_pcs_limit_check",
+        "before_cancel": f"{_PCS}.install_pcs_limit_check",
+        "on_submit": [
+            "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+            f"{_PCS}.update_sales_order_status",
+        ],
+        "on_cancel": f"{_PCS}.update_sales_order_status",
     },
     "Stock Reconciliation": {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_reconciliation.populate_total_pcs_in_stock_ledger",

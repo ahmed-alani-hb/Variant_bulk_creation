@@ -49,6 +49,31 @@
   },
   {
     "doctype": "Custom Field",
+    "name": "Sales Order Item-manual_qty",
+    "dt": "Sales Order Item",
+    "module": "Variant Bulk Creation",
+    "fieldname": "manual_qty",
+    "label": "Manual Qty",
+    "fieldtype": "Check",
+    "insert_after": "total_weight",
+    "read_only": 1,
+    "default": "0",
+    "description": "Qty was edited by hand after Pcs; it is not calculated from Pcs."
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Sales Order Item-recalculate_qty",
+    "dt": "Sales Order Item",
+    "module": "Variant Bulk Creation",
+    "fieldname": "recalculate_qty",
+    "label": "Recalculate Qty from Pcs",
+    "fieldtype": "Button",
+    "insert_after": "manual_qty",
+    "depends_on": "eval:doc.manual_qty",
+    "read_only_depends_on": "eval:parent.docstatus!=0"
+  },
+  {
+    "doctype": "Custom Field",
     "name": "Item-weight_config_section",
     "dt": "Item",
     "module": "Variant Bulk Creation",
@@ -129,6 +154,46 @@
     "insert_after": "qty",
     "in_list_view": 1,
     "precision": "2"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Delivery Note-total_pcs",
+    "dt": "Delivery Note",
+    "module": "Variant Bulk Creation",
+    "fieldname": "total_pcs",
+    "label": "Total Pieces",
+    "fieldtype": "Float",
+    "insert_after": "total_qty",
+    "read_only": 1,
+    "no_copy": 0,
+    "precision": "2",
+    "description": "Sum of Total Pieces of all items"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Sales Invoice Item-total_pcs",
+    "dt": "Sales Invoice Item",
+    "module": "Variant Bulk Creation",
+    "fieldname": "total_pcs",
+    "label": "Total Pieces",
+    "fieldtype": "Float",
+    "insert_after": "qty",
+    "in_list_view": 1,
+    "precision": "2"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Sales Invoice-total_pcs",
+    "dt": "Sales Invoice",
+    "module": "Variant Bulk Creation",
+    "fieldname": "total_pcs",
+    "label": "Total Pieces",
+    "fieldtype": "Float",
+    "insert_after": "total_qty",
+    "read_only": 1,
+    "no_copy": 0,
+    "precision": "2",
+    "description": "Sum of Total Pieces of all items"
   },
   {
     "doctype": "Custom Field",

@@ -7,6 +7,7 @@ from typing import Optional
 
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 try:
     from erpnext.controllers.item_variant import create_variant, get_variant
@@ -314,11 +315,17 @@ def ensure_sales_order_variants(doc, _event: Optional[str] = None) -> None:
             row.weight_per_unit = variant_doc.weight_per_unit
             row.weight_uom = variant_doc.get("weight_uom") or "Kg"
 
-        # If total_weight was entered (as total pcs), recalculate qty
+        # If total_weight was entered (as total pcs), recalculate qty.
+        # weight_per_unit is pcs per stock UOM (kg), so
+        # qty = pcs / (weight_per_unit * conversion_factor)
+        # Skipped when the user set qty by hand (manual pcs/qty ratio).
         total_weight = row.get("total_weight")
-        if total_weight and row.weight_per_unit:
-            weight_per_piece = 1 / row.weight_per_unit
-            row.qty = total_weight * weight_per_piece
+        if total_weight and row.weight_per_unit and not row.get("manual_qty"):
+            conversion_factor = flt(row.get("conversion_factor")) or 1
+            row.qty = flt(
+                total_weight / (row.weight_per_unit * conversion_factor),
+                row.precision("qty"),
+            )
 
 
 def stash_total_pcs(doc, _event: Optional[str] = None) -> None:

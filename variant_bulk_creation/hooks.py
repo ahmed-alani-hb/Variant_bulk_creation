@@ -23,10 +23,21 @@ doctype_js = {
     "Sales Order": "public/js/sales_order.js",
     "Work Order": "public/js/work_order.js",
     "Stock Entry": "public/js/stock_entry.js",
-    "Delivery Note": "public/js/delivery_note.js",
     "BOM": "public/js/bom.js",
     "Stock Reconciliation": "public/js/stock_reconciliation.js",
+    "Delivery Note": "public/js/sales_pcs_total.js",
+    "Sales Invoice": "public/js/sales_pcs_total.js",
 }
+
+# Sales Order -> Delivery Note / Sales Invoice by pieces (see pcs_fulfilment.py)
+override_whitelisted_methods = {
+    "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note":
+        "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment.make_delivery_note",
+    "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice":
+        "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment.make_sales_invoice",
+}
+
+_PCS = "variant_bulk_creation.variant_bulk_creation.pcs_fulfilment"
 
 doc_events = {
     "Sales Order": {
@@ -45,7 +56,24 @@ doc_events = {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_entry.populate_total_pcs_in_stock_ledger",
     },
     "Delivery Note": {
-        "on_submit": "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+        "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
+        "before_submit": f"{_PCS}.install_pcs_limit_check",
+        "before_cancel": f"{_PCS}.install_pcs_limit_check",
+        "on_submit": [
+            "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+            f"{_PCS}.update_sales_order_status",
+        ],
+        "on_cancel": f"{_PCS}.update_sales_order_status",
+    },
+    "Sales Invoice": {
+        "validate": "variant_bulk_creation.variant_bulk_creation.delivery_note.set_total_pcs",
+        "before_submit": f"{_PCS}.install_pcs_limit_check",
+        "before_cancel": f"{_PCS}.install_pcs_limit_check",
+        "on_submit": [
+            "variant_bulk_creation.variant_bulk_creation.delivery_note.populate_total_pcs_in_stock_ledger",
+            f"{_PCS}.update_sales_order_status",
+        ],
+        "on_cancel": f"{_PCS}.update_sales_order_status",
     },
     "Stock Reconciliation": {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_reconciliation.populate_total_pcs_in_stock_ledger",
@@ -60,6 +88,8 @@ fixtures = [
             "Sales Order Item-powder_code",
             "Sales Order Item-length",
             "Sales Order Item-sticker",
+            "Sales Order Item-manual_qty",
+            "Sales Order Item-recalculate_qty",
             "Item-weight_config_section",
             "Item-weight_per_meter_with_sticker",
             "Item-weight_per_meter_no_sticker",
@@ -71,6 +101,9 @@ fixtures = [
             "Stock Entry Detail-powder_code",
             "Stock Ledger Entry-total_pcs",
             "Delivery Note Item-total_pcs",
+            "Sales Invoice Item-total_pcs",
+            "Delivery Note-total_pcs",
+            "Sales Invoice-total_pcs",
             "BOM Item-total_pcs",
             "BOM-total_pcs",
             "BOM-department",

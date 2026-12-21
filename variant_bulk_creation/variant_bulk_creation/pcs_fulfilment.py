@@ -15,7 +15,9 @@ Lines without pcs keep ERPNext's standard qty / amount behaviour.
 
 Delivered pcs = Delivery Notes + Sales Invoices with Update Stock.
 Billed pcs    = Sales Invoices (including those made from Delivery Notes).
-Only submitted documents count; returns subtract.
+Only submitted documents count; returns subtract (credit notes only when
+they update the Sales Order's billed amount, as in ERPNext). Rows without pcs
+count as their qty's share of the line's pcs.
 """
 
 from __future__ import annotations
@@ -54,29 +56,51 @@ def _so_pcs_lines(so_details) -> dict:
     return {row.name: row for row in rows if flt(row.total_weight) > 0}
 
 
-def _signed_pcs_by_so_detail(item_doctype: str, so_details, update_stock_only=False) -> dict:
-    """Sum of pcs per so_detail on submitted documents; returns subtract."""
+def _signed_pcs_by_so_detail(item_doctype: str, so_details, update_stock_only=False, billing=False) -> dict:
+    """Sum of pcs per so_detail on submitted documents; returns subtract.
+
+    A row without pcs (e.g. documents made before pcs existed on them) counts
+    as its qty's share of the Sales Order line's pcs:
+    stock_qty x line pcs / line stock_qty.
+    For billing, a credit note counts only when it updates the Sales Order's
+    billed amount, as in ERPNext.
+    """
     if not so_details:
         return {}
 
     parent_doctype = item_doctype.replace(" Item", "")
     item = frappe.qb.DocType(item_doctype)
     parent = frappe.qb.DocType(parent_doctype)
+    so_item = frappe.qb.DocType("Sales Order Item")
     query = (
         frappe.qb.from_(item)
         .join(parent)
         .on(parent.name == item.parent)
-        .select(item.so_detail, item.qty, item.total_pcs)
+        .join(so_item)
+        .on(so_item.name == item.so_detail)
+        .select(
+            item.so_detail,
+            item.qty,
+            item.stock_qty,
+            item.total_pcs,
+            so_item.stock_qty.as_("so_stock_qty"),
+            so_item.total_weight.as_("so_pcs"),
+        )
         .where(item.so_detail.isin(list(so_details)))
         .where(parent.docstatus == 1)
     )
     if update_stock_only:
         query = query.where(parent.update_stock == 1)
+    if billing and frappe.db.has_column(parent_doctype, "update_billed_amount_in_sales_order"):
+        query = query.where((parent.is_return == 0) | (parent.update_billed_amount_in_sales_order == 1))
 
     done = {}
-    for so_detail, qty, pcs in query.run():
+    for so_detail, qty, stock_qty, pcs, so_stock_qty, so_pcs in query.run():
+        pcs = abs(flt(pcs))
+        if not pcs and flt(so_stock_qty):
+            pcs = abs(flt(stock_qty)) * flt(so_pcs) / flt(so_stock_qty)
         sign = -1 if flt(qty) < 0 else 1
-        done[so_detail] = done.get(so_detail, 0) + sign * abs(flt(pcs))
+        done[so_detail] = done.get(so_detail, 0) + sign * pcs
     return done
 
 
@@ -90,7 +114,7 @@ def delivered_pcs(so_details) -> dict:
 
 
 def billed_pcs(so_details) -> dict:
-    return _signed_pcs_by_so_detail("Sales Invoice Item", so_details)
+    return _signed_pcs_by_so_detail("Sales Invoice Item", so_details, billing=True)
 
 
 # ---------------------------------------------------------------------------

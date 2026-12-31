@@ -387,5 +387,29 @@
     "insert_after": "qty",
     "in_list_view": 1,
     "precision": "2"
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Item Attribute-is_color",
+    "dt": "Item Attribute",
+    "module": "Variant Bulk Creation",
+    "fieldname": "is_color",
+    "label": "Is Color",
+    "fieldtype": "Check",
+    "insert_after": "numeric_values",
+    "default": "0",
+    "depends_on": "eval:!doc.numeric_values",
+    "description": "Adds a Color column to the values below, to store a hex code for each."
+  },
+  {
+    "doctype": "Custom Field",
+    "name": "Item Attribute Value-hex_color",
+    "dt": "Item Attribute Value",
+    "module": "Variant Bulk Creation",
+    "fieldname": "hex_color",
+    "label": "Color",
+    "fieldtype": "Color",
+    "insert_after": "abbr",
+    "in_list_view": 1
   }
 ]

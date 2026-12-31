@@ -6,7 +6,10 @@ import unittest
 
 import frappe
 
-from variant_bulk_creation.variant_bulk_creation.item_attribute import normalise_hex_color
+from variant_bulk_creation.variant_bulk_creation.item_attribute import (
+    get_powder_code_colors,
+    normalise_hex_color,
+)
 
 
 class TestNormaliseHexColor(unittest.TestCase):
@@ -66,3 +69,47 @@ class TestItemAttributeHexColor(unittest.TestCase):
                 "increment": 1,
             }
         ).insert()
+
+
+class TestPowderCodeColors(unittest.TestCase):
+    def tearDown(self):
+        frappe.db.rollback()
+
+    def make_template(self, name, attribute, colors, is_color=1):
+        frappe.get_doc(
+            {
+                "doctype": "Item Attribute",
+                "attribute_name": attribute,
+                "is_color": is_color,
+                "item_attribute_values": [
+                    {"attribute_value": value, "abbr": value, "hex_color": color}
+                    for value, color in colors.items()
+                ],
+            }
+        ).insert()
+        return frappe.get_doc(
+            {
+                "doctype": "Item",
+                "item_code": name,
+                "item_group": "All Item Groups",
+                "stock_uom": "Nos",
+                "has_variants": 1,
+                "attributes": [{"attribute": attribute}],
+            }
+        ).insert().name
+
+    def test_colors_are_returned_per_template(self):
+        a = self.make_template("_VBC A", "_VBC Powder A", {"_vbc1": "#112233", "_vbc2": None})
+        b = self.make_template("_VBC B", "_VBC Powder B", {"_vbc3": "#445566"})
+        self.assertEqual(
+            get_powder_code_colors(frappe.as_json([a, b, "_VBC missing"])),
+            {a: {"_vbc1": "#112233"}, b: {"_vbc3": "#445566"}, "_VBC missing": {}},
+        )
+
+    def test_ignores_attributes_that_are_not_powder_or_not_a_color(self):
+        a = self.make_template("_VBC A", "_VBC Powder A", {"_vbc1": "#112233"}, is_color=0)
+        b = self.make_template("_VBC B", "_VBC Trim", {"_vbc3": "#445566"})
+        self.assertEqual(get_powder_code_colors([a, b]), {a: {}, b: {}})
+
+    def test_no_templates(self):
+        self.assertEqual(get_powder_code_colors("[]"), {})

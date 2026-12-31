@@ -20,7 +20,7 @@ jenv = {
 }
 
 doctype_js = {
-    "Sales Order": "public/js/sales_order.js",
+    "Sales Order": ["public/js/sales_order.js", "public/js/powder_code_color.js"],
     "Work Order": "public/js/work_order.js",
     "Stock Entry": "public/js/stock_entry.js",
     "BOM": "public/js/bom.js",

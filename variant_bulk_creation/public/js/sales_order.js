@@ -94,7 +94,7 @@ function vbcGetTemplateAttributes(frm, template) {
     return frm._vbc_template_cache[template] || null;
 }
 
-function vbcFetchAndCacheAttributes(frm, template) {
+function vbcFetchAndCacheAttributes(frm, template, { silent = false } = {}) {
     if (!template) {
         return Promise.resolve(null);
     }
@@ -108,10 +108,26 @@ function vbcFetchAndCacheAttributes(frm, template) {
         method: VBC_FETCH_TEMPLATE_METHOD,
         args: { template_item: template },
         freeze: false,
+        silent,
     }).then((response) => {
         const attrs = (response && response.message && response.message.attributes) || [];
         vbcCacheTemplateAttributes(frm, template, attrs);
         return attrs;
+    });
+}
+
+/**
+ * The powder_code / sticker queries read the template's attributes from the
+ * cache, so fill it for the templates already on the rows of a loaded order.
+ * Templates the server rejects are skipped without a message: the user has
+ * not touched them, and their lists simply stay empty.
+ */
+function vbcCacheRowTemplates(frm) {
+    const templates = new Set(
+        (frm.doc.items || []).map((row) => row.template_item).filter(Boolean)
+    );
+    templates.forEach((template) => {
+        vbcFetchAndCacheAttributes(frm, template, { silent: true }).catch(() => null);
     });
 }
 
@@ -519,6 +535,7 @@ frappe.ui.form.on('Sales Order', {
         vbcPatchGridRefresh(frm);
         vbcSetupGridColumns(frm);
         vbcInitPcsStoreFromDoc(frm);
+        vbcCacheRowTemplates(frm);
         vbcPatchCalculation(frm);
         vbcApplyManualStyles(frm);
     },

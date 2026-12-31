@@ -44,3 +44,42 @@ def validate_hex_colors(doc, _event: Optional[str] = None) -> None:
                 )
             )
         row.hex_color = color
+
+
+@frappe.whitelist()
+def get_powder_code_colors(template_items) -> dict:
+    """Return {template: {powder code: "#RRGGBB"}} for the given template Items.
+
+    Only looks at powder attributes (matched by name, as elsewhere in the app)
+    marked "Is Color". Powder codes without a color are left out.
+    """
+    templates = frappe.parse_json(template_items) or []
+    colors: dict = {template: {} for template in templates}
+    if not templates:
+        return colors
+
+    links = frappe.get_all(
+        "Item Variant Attribute",
+        filters={
+            "parenttype": "Item",
+            "parent": ["in", templates],
+            "attribute": ["like", "%powder%"],
+        },
+        fields=["parent", "attribute"],
+    )
+    attributes = frappe.get_all(
+        "Item Attribute",
+        filters={"name": ["in", list({link.attribute for link in links}) or [""]], "is_color": 1},
+        pluck="name",
+    )
+    values = frappe.get_all(
+        "Item Attribute Value",
+        filters={"parent": ["in", attributes or [""]], "hex_color": ["is", "set"]},
+        fields=["parent", "attribute_value", "hex_color"],
+    )
+
+    for link in links:
+        for value in values:
+            if value.parent == link.attribute:
+                colors[link.parent][value.attribute_value] = value.hex_color
+    return colors

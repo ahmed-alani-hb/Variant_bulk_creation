@@ -37,6 +37,10 @@ column on its values. Pick a color or type a hex code such as `#F1F0EA`; the
 `#` is optional and values may be left without a color. Unticking **Is Color**
 hides the colors without deleting them.
 
+On Sales Order lines the **Powder Code** cell is filled with that color, with
+black or white text, whichever is easier to read. This applies to attributes
+with "powder" in their name that are marked **Is Color**.
+
 ## Sales Order integration
 
 The app injects dedicated columns on the Sales Order Item table:

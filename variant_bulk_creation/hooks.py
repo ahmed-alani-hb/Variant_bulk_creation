@@ -27,6 +27,7 @@ doctype_js = {
     "Stock Reconciliation": "public/js/stock_reconciliation.js",
     "Delivery Note": "public/js/sales_pcs_total.js",
     "Sales Invoice": "public/js/sales_pcs_total.js",
+    "Item Attribute": "public/js/item_attribute.js",
 }
 
 # Sales Order -> Delivery Note / Sales Invoice by pieces (see pcs_fulfilment.py)
@@ -77,7 +78,10 @@ doc_events = {
     },
     "Stock Reconciliation": {
         "on_submit": "variant_bulk_creation.variant_bulk_creation.stock_reconciliation.populate_total_pcs_in_stock_ledger",
-    }
+    },
+    "Item Attribute": {
+        "validate": "variant_bulk_creation.variant_bulk_creation.item_attribute.validate_hex_colors",
+    },
 }
 
 fixtures = [
@@ -115,6 +119,8 @@ fixtures = [
             "Stock Reconciliation Item-length",
             "Stock Reconciliation Item-powder_code",
             "Stock Reconciliation Item-total_pcs",
+            "Item Attribute-is_color",
+            "Item Attribute Value-hex_color",
         ]]],
     },
     {

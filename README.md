@@ -30,6 +30,13 @@ entering the attribute values that should become variants.
    row, prevents duplicates, creates the missing variants, and reports the
    outcome in the Creation Log field.
 
+## Hex colors on Item Attributes
+
+Tick **Is Color** on an Item Attribute (e.g. Powder Code) to get a **Color**
+column on its values. Pick a color or type a hex code such as `#F1F0EA`; the
+`#` is optional and values may be left without a color. Unticking **Is Color**
+hides the colors without deleting them.
+
 ## Sales Order integration
 
 The app injects dedicated columns on the Sales Order Item table:
